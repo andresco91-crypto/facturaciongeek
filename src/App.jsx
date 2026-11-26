@@ -160,8 +160,11 @@ function AppLayout() {
   const [perfilAbierto, setPerfilAbierto] = useState(false)
   const esAdmin = rol === 'admin'
 
-  const { recordatorioActivo, posponerRecordatorio, confirmarConteo } = useRecordatorioCaja()
   const { turno, obtenerVentasDelTurno } = useTurno()
+  // El aviso de conteo depende de la caja abierta y de los conteos guardados
+  // en Firestore, así se comporta igual en todos los dispositivos.
+  const { recordatorioActivo, posponerRecordatorio, confirmarConteo } =
+    useRecordatorioCaja(turno)
   const { registrarConteo } = useConteosCaja()
   const { obtenerDevolucionesDelTurno } = useDevoluciones()
   const [montoConteo, setMontoConteo] = useState('')

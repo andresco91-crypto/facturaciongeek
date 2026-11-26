@@ -31,7 +31,7 @@ export default function Compras() {
         codigo: producto.codigo,
         nombre: producto.nombre,
         cantidad: 1,
-        costoUnitario: producto.costoPromedio || 0,
+        costoUnitario: Math.round(Number(producto.costoPromedio) || 0),
         esNuevo: false,
         stockActual: producto.stock || 0,
         costoActual: producto.costoPromedio || 0,
@@ -175,6 +175,9 @@ export default function Compras() {
 
       for (const [codigo, e] of Object.entries(estado)) {
         const productoRef = doc(db, 'productos', codigo)
+        // El promedio se calcula con todos los decimales, pero se guarda
+        // redondeado a pesos enteros (ej: 11333.333 → 11333).
+        e.costo = Math.round(e.costo)
 
         if (e.esNuevo) {
           const nuevoProducto = {

@@ -12,7 +12,15 @@ import {
 } from 'firebase/firestore'
 import { db } from '../lib/firebase'
 
-const DIAS_PLAZO_PAGO = 60
+// Días que tarda cada entidad en consignar después de la venta.
+const DIAS_PLAZO_PAGO = {
+  addi: 31,
+  sistecredito: 60,
+}
+
+function plazoDe(metodo) {
+  return DIAS_PLAZO_PAGO[metodo] ?? 60
+}
 
 // Fecha local del navegador, no UTC (toISOString desplaza el día en
 // zonas horarias como Colombia, UTC-5).
@@ -157,7 +165,7 @@ export default function VentasCredito() {
   const totalPendiente = pendientes.reduce((a, f) => a + f.monto, 0)
   const totalCobrado = (filas || []).filter((f) => f.pagado).reduce((a, f) => a + f.monto, 0)
   const vencidasSinConfirmar = pendientes.filter(
-    (f) => diasTranscurridos(f.fecha) >= DIAS_PLAZO_PAGO
+    (f) => diasTranscurridos(f.fecha) >= plazoDe(f.metodo)
   )
 
   return (
@@ -223,8 +231,9 @@ export default function VentasCredito() {
           {vencidasSinConfirmar.length > 0 && (
             <div className="bg-red-950/40 border border-red-800 rounded-xl p-4 mb-4 text-sm">
               <p className="text-red-300 font-medium">
-                {vencidasSinConfirmar.length} factura(s) ya pasaron los {DIAS_PLAZO_PAGO} días de
-                plazo y siguen sin marcarse como pagadas. Vale la pena confirmar con{' '}
+                {vencidasSinConfirmar.length} factura(s) ya pasaron su plazo de pago (Addi{' '}
+                {DIAS_PLAZO_PAGO.addi} días, Sistecrédito {DIAS_PLAZO_PAGO.sistecredito} días) y
+                siguen sin marcarse como pagadas. Vale la pena confirmar con{' '}
                 {vencidasSinConfirmar.some((f) => f.metodo === 'sistecredito') && 'Sistecrédito'}
                 {vencidasSinConfirmar.some((f) => f.metodo === 'sistecredito') &&
                   vencidasSinConfirmar.some((f) => f.metodo === 'addi') &&
@@ -250,7 +259,7 @@ export default function VentasCredito() {
               <tbody>
                 {filas.map((f, idx) => {
                   const dias = diasTranscurridos(f.fecha)
-                  const diasRestantes = DIAS_PLAZO_PAGO - dias
+                  const diasRestantes = plazoDe(f.metodo) - dias
                   const idProceso = f.ventaId + f.metodo
 
                   return (

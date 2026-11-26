@@ -312,7 +312,7 @@ export default function Ventas() {
                 <span className="font-medium">{p.nombre}</span>{' '}
                 <span className="text-muted">
                   (stock: {p.stock} · público ${Number(p.precioPublico).toLocaleString()}
-                  {esAdmin && ` · costo $${Number(p.costoPromedio || 0).toLocaleString()}`})
+                  {esAdmin && ` · costo $${Math.round(Number(p.costoPromedio) || 0).toLocaleString()}`})
                 </span>
               </button>
             ))}
@@ -343,7 +343,7 @@ export default function Ventas() {
                     {item.nombre}
                     {esAdmin && (
                       <div className="text-xs text-muted/60">
-                        Costo: ${Number(item.costoPromedio || 0).toLocaleString()}
+                        Costo: ${Math.round(Number(item.costoPromedio) || 0).toLocaleString()}
                       </div>
                     )}
                   </td>

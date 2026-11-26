@@ -1,108 +1,164 @@
 import { useState, useEffect, useRef } from 'react'
+import { collection, query, where, onSnapshot } from 'firebase/firestore'
+import { db } from '../lib/firebase'
 
 // Horas del día (formato 24h) en las que debe aparecer el recordatorio
 // de contar el efectivo y verificar que todo esté en orden.
 const HORAS_RECORDATORIO = ['15:30', '17:30', '19:30']
 const INTERVALO_REVISION_MS = 20000 // cada 20 segundos
 const POSPONER_MINUTOS = 5
+const CLAVE_POSPUESTO = 'recordatorioCajaPospuesto'
 
-// Se guarda en localStorage (no en Firestore) para que sobreviva si el
-// trabajador recarga la página: sin esto, un simple refresh olvidaba que
-// ya se había confirmado el conteo y volvía a pedirlo de inmediato.
-function claveHoy() {
-  return 'recordatorioCaja_' + new Date().toDateString()
-}
+// Reglas del recordatorio:
+// - Solo aparece si hay una caja ABIERTA. Al cerrar la caja desaparece.
+// - Solo cuentan las horas que llegan DESPUÉS de abrir la caja.
+// - Si ya pasaron varias horas, solo se pide la más reciente.
+// - Una hora queda resuelta cuando hay un conteo guardado en Firestore para
+//   ese turno y esa hora. Como es Firestore (no el navegador), al confirmarlo
+//   en un dispositivo deja de aparecer en todos los demás.
+// - "Posponer 5 min" sí es solo de este dispositivo.
 
-function cargarEstadoGuardado() {
+function leerPospuesto() {
   try {
-    const raw = localStorage.getItem(claveHoy())
-    return raw ? JSON.parse(raw) : {}
+    const raw = localStorage.getItem(CLAVE_POSPUESTO)
+    return raw ? JSON.parse(raw) : null
   } catch {
-    return {}
+    return null
   }
 }
 
-function guardarEstado(estado) {
+function guardarPospuesto(valor) {
   try {
-    localStorage.setItem(claveHoy(), JSON.stringify(estado))
+    if (valor) localStorage.setItem(CLAVE_POSPUESTO, JSON.stringify(valor))
+    else localStorage.removeItem(CLAVE_POSPUESTO)
   } catch {
-    // Si localStorage no está disponible, el recordatorio sigue
-    // funcionando en memoria durante esta sesión, solo no sobrevive a un refresh.
+    // sin localStorage, posponer solo dura mientras no se recargue la página
   }
 }
 
-export function useRecordatorioCaja() {
+// Limpia las claves que usaba la versión anterior (una por día).
+function limpiarClavesViejas() {
+  try {
+    for (const clave of Object.keys(localStorage)) {
+      if (clave.startsWith('recordatorioCaja_')) localStorage.removeItem(clave)
+    }
+  } catch {
+    // nada que limpiar
+  }
+}
+
+function aFecha(valor) {
+  if (!valor) return null
+  if (typeof valor.toDate === 'function') return valor.toDate()
+  const fecha = new Date(valor)
+  return Number.isNaN(fecha.getTime()) ? null : fecha
+}
+
+function fechaDeHora(hora, base) {
+  const [h, m] = hora.split(':').map(Number)
+  const fecha = new Date(base)
+  fecha.setHours(h, m, 0, 0)
+  return fecha
+}
+
+export function useRecordatorioCaja(turno) {
+  const turnoId = turno?.id || null
   const [recordatorioActivo, setRecordatorioActivo] = useState(null) // null | 'HH:MM'
-  // estadoRef[hora] = { resuelto: bool, proximoIntento: timestamp }
-  const estadoRef = useRef(cargarEstadoGuardado())
+  const [horasContadas, setHorasContadas] = useState(null) // null = cargando
+  const pospuestoRef = useRef(leerPospuesto())
+  // Si la apertura todavía no tiene hora del servidor (recién abierta o sin
+  // internet), se toma el momento en que este dispositivo vio la caja abierta.
+  const aperturaLocalRef = useRef({ turnoId: null, fecha: null })
+
+  useEffect(() => {
+    limpiarClavesViejas()
+  }, [])
+
+  // Conteos ya guardados para este turno, en tiempo real.
+  useEffect(() => {
+    setHorasContadas(null)
+    if (!turnoId) return undefined
+    const q = query(collection(db, 'conteosCaja'), where('turnoId', '==', turnoId))
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        setHorasContadas(new Set(snapshot.docs.map((d) => d.data().hora)))
+      },
+      (err) => {
+        console.error('No se pudieron leer los conteos de caja:', err.message)
+        setHorasContadas(new Set())
+      }
+    )
+    return unsubscribe
+  }, [turnoId])
+
+  const fechaApertura = aFecha(turno?.fechaApertura)
+  if (turnoId && aperturaLocalRef.current.turnoId !== turnoId) {
+    aperturaLocalRef.current = { turnoId, fecha: new Date() }
+  }
+  const aperturaMs = (fechaApertura || aperturaLocalRef.current.fecha || new Date()).getTime()
 
   useEffect(() => {
     function verificar() {
+      // Sin caja abierta, o mientras se cargan los conteos: no hay aviso.
+      if (!turnoId || horasContadas === null) {
+        setRecordatorioActivo(null)
+        return
+      }
+
       const ahora = new Date()
-
-      // No tiene sentido pedir el conteo de una hora que ya quedó muy atrás
-      // si ya hay una hora más reciente pendiente (ej: no preguntar por las
-      // 3:30 si ya son las 7:00 y la de las 7:30 está por vencer). Se busca
-      // la última hora vencida y sin resolver, y las anteriores se descartan.
-      let horaAMostrar = null
-
+      // La hora más reciente que ya llegó y que es posterior a la apertura.
+      let horaVencida = null
       for (const hora of HORAS_RECORDATORIO) {
-        const entrada = estadoRef.current[hora] || {}
-        if (entrada.resuelto) continue
-
-        const [h, m] = hora.split(':').map(Number)
-        const programada = new Date(ahora)
-        programada.setHours(h, m, 0, 0)
-
-        if (ahora < programada) continue // esta hora del día todavía no llega
-
-        const proximoPermitido = entrada.proximoIntento ?? programada.getTime()
-        if (ahora.getTime() >= proximoPermitido) {
-          horaAMostrar = hora
-        }
+        const programada = fechaDeHora(hora, ahora).getTime()
+        if (programada <= ahora.getTime() && programada >= aperturaMs) horaVencida = hora
       }
 
-      if (horaAMostrar) {
-        const idx = HORAS_RECORDATORIO.indexOf(horaAMostrar)
-        for (let i = 0; i < idx; i++) {
-          const horaPrevia = HORAS_RECORDATORIO[i]
-          const entradaPrevia = estadoRef.current[horaPrevia] || {}
-          if (!entradaPrevia.resuelto) {
-            estadoRef.current[horaPrevia] = { ...entradaPrevia, resuelto: true, omitido: true }
-          }
-        }
-
-        setRecordatorioActivo(horaAMostrar)
-        const entradaActual = estadoRef.current[horaAMostrar] || {}
-        estadoRef.current[horaAMostrar] = {
-          ...entradaActual,
-          proximoIntento: ahora.getTime() + POSPONER_MINUTOS * 60 * 1000,
-        }
-        guardarEstado(estadoRef.current)
+      if (!horaVencida || horasContadas.has(horaVencida)) {
+        setRecordatorioActivo(null)
+        return
       }
+
+      const pospuesto = pospuestoRef.current
+      if (
+        pospuesto &&
+        pospuesto.turnoId === turnoId &&
+        pospuesto.hora === horaVencida &&
+        ahora.getTime() < pospuesto.hasta
+      ) {
+        setRecordatorioActivo(null)
+        return
+      }
+
+      setRecordatorioActivo(horaVencida)
     }
 
     verificar()
     const intervalo = setInterval(verificar, INTERVALO_REVISION_MS)
     return () => clearInterval(intervalo)
-  }, [])
+  }, [turnoId, horasContadas, aperturaMs])
 
-  // Cierra el aviso por ahora, pero vuelve a aparecer en 5 minutos si sigue
-  // sin confirmarse (el temporizador ya quedó programado en "verificar").
+  // Cierra el aviso por ahora; vuelve en 5 minutos si sigue sin contarse.
   function posponerRecordatorio() {
+    if (recordatorioActivo && turnoId) {
+      pospuestoRef.current = {
+        turnoId,
+        hora: recordatorioActivo,
+        hasta: Date.now() + POSPONER_MINUTOS * 60 * 1000,
+      }
+      guardarPospuesto(pospuestoRef.current)
+    }
     setRecordatorioActivo(null)
   }
 
-  // Marca la hora actual como confirmada: ya no vuelve a aparecer hoy,
-  // ni siquiera si se recarga la página.
+  // Se llama después de guardar el conteo en Firestore. Lo oculta de una vez
+  // (el listener de conteos también lo confirma, aquí y en otros dispositivos).
   function confirmarConteo() {
     if (recordatorioActivo) {
-      estadoRef.current[recordatorioActivo] = {
-        ...(estadoRef.current[recordatorioActivo] || {}),
-        resuelto: true,
-      }
-      guardarEstado(estadoRef.current)
+      setHorasContadas((prev) => new Set([...(prev || []), recordatorioActivo]))
     }
+    pospuestoRef.current = null
+    guardarPospuesto(null)
     setRecordatorioActivo(null)
   }
 

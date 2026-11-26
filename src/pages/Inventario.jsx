@@ -388,7 +388,7 @@ export default function Inventario() {
       categoria: producto.categoria ?? '',
       precioPublico: producto.precioPublico ?? 0,
       precioMayorista: producto.precioMayorista ?? 0,
-      costoPromedio: producto.costoPromedio ?? 0,
+      costoPromedio: Math.round(Number(producto.costoPromedio) || 0),
       garantia: producto.garantia ?? '',
       stock: producto.stock ?? 0,
     })
@@ -432,7 +432,7 @@ export default function Inventario() {
         categoria: valores.categoria || '',
         precioPublico: precioEntero(valores.precioPublico),
         precioMayorista: precioEntero(valores.precioMayorista),
-        costoPromedio: Number(valores.costoPromedio) || 0,
+        costoPromedio: Math.round(Number(valores.costoPromedio) || 0),
         garantia: String(valores.garantia || '').trim(),
         stock: Number(valores.stock) || 0,
       }
@@ -718,7 +718,7 @@ export default function Inventario() {
                           className="w-24 border border-line rounded-lg px-2 py-1 text-right"
                         />
                       ) : (
-                        `$${Number(p.costoPromedio || 0).toLocaleString()}`
+                        `$${Math.round(Number(p.costoPromedio) || 0).toLocaleString()}`
                       )}
                     </td>
 
