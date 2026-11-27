@@ -21,6 +21,7 @@ import {
   LogOut,
   Users,
   UserCircle,
+  Store,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './hooks/useAuth'
 import { CompraDraftProvider } from './hooks/useCompraDraft'
@@ -50,9 +51,11 @@ import VentasCredito from './pages/VentasCredito'
 import Dashboard from './pages/Dashboard'
 import Devoluciones from './pages/Devoluciones'
 import AsignarGarantias from './pages/AsignarGarantias'
+import BuscarProveedores from './pages/BuscarProveedores'
 
 const RUTAS_SOLO_ADMIN = [
   '/compras',
+  '/proveedores',
   '/inventario',
   '/historial-compras',
   '/reportes',
@@ -71,6 +74,7 @@ const NAV_ITEMS = [
   { to: '/caja', label: 'Caja', icon: Wallet, admin: false },
   { to: '/', label: 'Ventas', icon: ShoppingCart, admin: false },
   { to: '/compras', label: 'Compras', icon: Truck, admin: true },
+  { to: '/proveedores', label: 'Buscar en proveedores', icon: Store, admin: true },
   { to: '/reportes', label: 'Reportes', icon: BarChart3, admin: true },
   { to: '/historial', label: 'Historial ventas', icon: History, admin: false },
   { to: '/historial-compras', label: 'Historial compras', icon: FileClock, admin: true },
@@ -386,6 +390,14 @@ function AppLayout() {
               element={
                 <RutaProtegida>
                   <AsignarGarantias />
+                </RutaProtegida>
+              }
+            />
+            <Route
+              path="/proveedores"
+              element={
+                <RutaProtegida>
+                  <BuscarProveedores />
                 </RutaProtegida>
               }
             />
